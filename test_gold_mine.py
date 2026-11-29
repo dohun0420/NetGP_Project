@@ -102,6 +102,30 @@ remain_x10, team_gold, item_level, players = w.snapshot()
 assert team_gold == 1 and players[0][3] == 0
 say("A7) snapshot OK : 채굴 중 state 2 -> 완료 후 state 0, 팀 금괴 1")
 
+# A8) 제한 시간에 완료된 채굴까지 포함해 최종 팀 잔액과 개인별 기여도를 확정한다.
+for final_dt in (0.25, 0.5):  # 남은 시간과 정확히 같거나 더 긴 마지막 틱
+    w = make_world(players=((2, 600, 300), (0, 400, 300), (1, 500, 300)), golds=[(0, 420, 300)])
+    w.players[0].mined, w.players[1].mined, w.players[2].mined = 6, 5, 3
+    w.team_gold = 14
+    assert w.try_buy(1) == 0 and w.team_gold == 4
+
+    Clock.now = 5500.0
+    w.remain = w.get_mine_time()
+    w.update(0, {0: p.KEY_SPACE})
+    Clock.now += w.get_mine_time() - 0.25
+    w.update(w.get_mine_time() - 0.25, {})
+    assert w.remain == 0.25 and not w.ended and w.result is None
+
+    Clock.now += final_dt
+    w.update(final_dt, {})
+    expected = (5, [(0, 7), (1, 5), (2, 3)])
+    assert w.ended and w.remain == 0 and w.result == expected, w.result
+    assert p.unpack_game_end(p.pack_game_end(*w.result)[3:]) == expected
+    result = w.result
+    w.update(1.0, {0: p.KEY_D})
+    assert w.result is result and w.players[0].x == 400
+say("A8) calc_result OK : 마지막 채굴과 구매 비용 반영, ID순 기여도, 종료 후 결과 유지")
+
 # ================================================================ B) GameServer.broadcast_gold_mined
 class FakeUDP:
     def sendto(self, *a): pass
