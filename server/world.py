@@ -74,6 +74,7 @@ class World:
         self.item_level = 0
         self.remain = float(constants.TIME_LIMIT)
         self.ended = False
+        self.result = None
         self.events = []               # [11/24] 이번 틱에 생긴 GOLD_MINED 등. GameServer 가 꺼내서 전송한다
         self.pending_gold_respawn = None
 
@@ -162,14 +163,21 @@ class World:
 
     def update(self, dt, input_datas):
         # 게임 시작 후 GameServer가 매 틱 호출한다.
+        if self.ended:
+            return
         self.apply_input(dt, input_datas)
         self.update_mining()            # [11/24] 채굴 시간이 끝난 플레이어는 complete_mining() 으로 마무리한다
         self.respawn_gold_if_empty()
         # 5. 타이머 갱신과 종료 판정. 상점이 열려 있어도 시간은 흐른다.
         self.remain = max(0.0, self.remain - dt)
         if self.remain <= 0:
+            # 종료 시점의 결과를 저장해 두고, 이후 GameServer.broadcast_game_end()에서 GAME_END 패킷으로 전송한다.
+            self.result = self.calc_result()
             self.ended = True
-            # TODO(11/29): calc_result()로 최종 팀 금괴/개인 기여도 집계
+
+    def calc_result(self):
+        contributions = [(player_id, player.mined) for player_id, player in sorted(self.players.items())]
+        return self.team_gold, contributions
 
     def snapshot(self):
         # 반환 : (remain_x10, team_gold, item_level, players)  players = [(player_id, x, y, state), ...]
