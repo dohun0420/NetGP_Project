@@ -15,6 +15,7 @@ def main():
     world = world_view.ClientWorld()
     pico2d.open_canvas(WIDTH, HEIGHT)
     render = play_view.PlayView()
+    last_frame_time = time.monotonic()
     if client.connect(network_client.title(), PORT) and client.connect_udp(PORT - 1):
         '''
         # 서버로부터 게임 시작 패킷을 받았다고 가정하고 world를 초기화한다. (실제 게임에서는 서버에서 패킷을 받아서 world를 초기화한다)
@@ -36,14 +37,27 @@ def main():
             if world.running:
                 events = pico2d.get_events()
                 world.handle_event(events, client)
-                last_frame_time = time.monotonic()
                 dt = time.monotonic() - last_frame_time
                 world.update(dt)
+                last_frame_time = time.monotonic()
                 render.update(world)
                 pico2d.clear_canvas()
                 render.draw(world)
                 pico2d.update_canvas()
                 pico2d.delay(0.01)
+            elif world.result is not None:
+                pico2d.clear_canvas()
+                render.draw_ending(world)
+                pico2d.update_canvas()
+                break
             #msgs = client.poll()  # 테스트시 위의 같은 코드를 주석처리 하고 해당 코드를 활성화
+
+    while True:
+        events = pico2d.get_events()
+        for event in events:
+            if event.type == pico2d.SDL_QUIT:
+                return
+            elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
+                return
 if __name__ == '__main__':
     main()

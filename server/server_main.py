@@ -19,6 +19,7 @@ def main(host='0.0.0.0', port=PORT, game_server=None):
     sessions = []
 
     # 게임 루프는 별도 스레드에서 돌린다. 이 스레드(메인)는 accept 만 담당한다.
+    running = True
     threading.Thread(target=game_server.run, daemon=True).start()
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_sock:
@@ -27,7 +28,7 @@ def main(host='0.0.0.0', port=PORT, game_server=None):
         adress, port = server_sock.getsockname()
         print(f"서버 시작 : {adress}:{port})")
         try:
-            while True:
+            while running:
                 client_sock, _ = server_sock.accept()
                 session = ClientSession(client_sock, event_queue)
                 sessions.append(session)
