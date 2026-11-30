@@ -5,6 +5,7 @@ from map_view import MapView
 from player_view import PlayerView
 from Selection_view import Selection
 from Store import Store
+from end_view import Ending
 
 
 def facing_from_dir(direction):
@@ -29,6 +30,7 @@ class PlayView:
         self.players = {}                   # player_id -> PlayerView (처음 나왔을 때 만든다)
         self.selection = Selection()
         self.store = Store()
+        self.ending = Ending()
         self.shop_font = load_font('arial.ttf', 22)
 
     def _player_view(self, player_id):
@@ -71,3 +73,5 @@ class PlayView:
             for view in sorted(self.players.values(), key=lambda v: -v.y):
                 view.draw()
             self.hud.draw(world.team_gold, world.remain_x10, world.item_level)
+    def draw_ending(self, world):
+        self.ending.draw(world.result)

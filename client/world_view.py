@@ -29,6 +29,7 @@ class ClientWorld:
         self.selection = 1               # 상점에서 선택된 아이템 번호 (1 장갑 ~ 4 드릴, 상점 진입시 기본 1)
         self.store_mode = False
         self.shop_message = ""           # [11/27] 최근 상점 구매 결과 안내 메시지
+        self.result = None               # [11/30] 게임 종료 후 결과
 
     def init_from_start(self, time_limit, costs, players, gold_count, golds):
         self.time_limit = time_limit
@@ -120,6 +121,10 @@ class ClientWorld:
             self.remain_x10 = remain_x10
             self.team_gold = team_gold
             self.item_level = item_level
+        elif name == 'StoC_GAME_END':
+            data = protocol.unpack_game_end(payload) if isinstance(payload, (bytes, bytearray)) else payload
+            team_gold, _ = data                 # todo:11/31 화 이후 contributions 삭제할 예정
+            self.result = (team_gold)
 
     def update(self, dt):
         self.interpolate(dt)

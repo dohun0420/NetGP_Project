@@ -19,7 +19,6 @@ class GameServer:
     def __init__(self, event_queue, udp_socket=None):
         self.event_queue = event_queue
         self.sessions = []                  # 접속 중인 세션 (게임 루프 스레드만 수정한다)
-        self.running = False
         self.game_started = False           # GAME_START 중복 전송 방지
         self.udp_socket = udp_socket
         self.world = None                   # [11/17] 게임 시작 때 만들어진다 (start_game)
@@ -33,10 +32,11 @@ class GameServer:
     # ------------------------------------------------------------ 게임 루프
     def run(self):
         # 고정 주기 루프 : 이벤트 처리 -> 월드 갱신 -> 브로드캐스트 -> 남은 시간만큼 sleep.
-        self.running = True
+        global running
+        running = True
 
         last = next_tick = time.perf_counter()
-        while self.running:
+        while running:
             now = time.perf_counter()
             dt = now - last                 # 직전 틱 이후 실제로 지난 시간(초)
             last = now
@@ -54,7 +54,8 @@ class GameServer:
                 next_tick = time.perf_counter()     # 처리가 밀렸으면 따라잡으려고 연속 실행하지 않는다
 
     def stop(self):
-        self.running = False
+        global running
+        running = False
 
     # ------------------------------------------------------------ 이벤트 처리
     def process_events(self):
@@ -111,7 +112,7 @@ class GameServer:
         if session in self.sessions:
             self.sessions.remove(session)
         session.close()                     # 이미 닫혀 있어도 안전하다
-        # TODO(11/29) 게임 중이면 강제 종료 : 남은 플레이어에게 ERROR(사유 3) 전송
+        # TODO(11/31) 게임 중이면 강제 종료 : 남은 플레이어에게 ERROR(사유 3) 전송
 
     def handle_packet(self, session, ptype, payload):
         handler = self.packet_handlers.get(ptype)
@@ -162,7 +163,12 @@ class GameServer:
 
     def broadcast(self):
         # [11/17] 게임 중 매 틱(20Hz) 현재 상태를 접속 중인 모든 세션에 보낸다.
+
         if self.world is None:              # 게임 시작 전(로비)에는 STATE 를 보내지 않는다
+            return
+        if self.world.ended:                # 게임 종료 후에는 STATE 를 보내지 않고, GAME_END 를 전송한다
+            self.broadcast_game_end()
+            self.stop()
             return
         self.broadcast_gold_mined()         # [11/24] STATE 보다 먼저 채굴 완료 이벤트를 전송한다
         self.broadcast_gold_respawn()       # 마지막 GOLD_MINED 뒤에 새 금괴 위치를 전송한다
@@ -185,3 +191,11 @@ class GameServer:
         for session in list(self.sessions):
             session.send(packet)
         self.world.pending_gold_respawn = None
+
+    def broadcast_game_end(self):
+        self.world.calc_result()
+        result = self.world.result
+        packet = protocol.pack_game_end(*result)
+        for session in list(self.sessions):
+            session.send(packet)
+            session.close()

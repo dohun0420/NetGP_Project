@@ -186,7 +186,6 @@ class World:
                    for _, player in sorted(self.players.items())]  # player_id 순서로 고정
         return remain_x10, self.team_gold, self.item_level, players
 
-
 if __name__ == "__main__":
     # 테스트용 코드
     world = World()
