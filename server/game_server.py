@@ -166,10 +166,14 @@ class GameServer:
         # 대기 인원수를 모든 세션에 전송한다. (게임 시작 전 로비 상태)
         waiting_count = len(self.sessions)
         packet = protocol.pack_lobby_state(waiting_count)
-        address = ('<broadcast>', PORT - 1)  # 브로드캐스트 주소와 포트 설정
         print(waiting_count)
         if self.udp_socket is not None:
-            self.udp_socket.sendto(packet, address)
+            for target in ('<broadcast>', '127.255.255.255', '127.0.0.1'):
+                try:
+                    self.udp_socket.sendto(packet, (target, PORT - 1))
+                    break
+                except OSError:
+                    continue
 
     # ------------------------------------------------------------ 매 틱 처리
     def update(self, dt, input_datas=None):

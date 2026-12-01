@@ -36,7 +36,7 @@ class PlayView:
         self.selection = Selection()
         self.store = Store()
         self.ending = Ending()
-        self.shop_font = load_font('arial.ttf', 22)
+        self.shop_font = load_font('gulim.ttc', 22)     # 폰트 객체 재사용 / 한글 폰트 깨짐 현상으로 인해 변경
 
     def _player_view(self, player_id):
         if player_id not in self.players:
