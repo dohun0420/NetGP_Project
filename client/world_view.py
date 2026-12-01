@@ -1,6 +1,7 @@
 """클라이언트가 화면에 표시할 서버의 게임 데이터"""
 import os
 import sys
+import time
 import sdl2
 
 sys.path.append(os.path.dirname(os.path.abspath(os.path.dirname(__file__))))
@@ -12,6 +13,12 @@ SHOP_RESULT_MESSAGES = {
     1: "금괴가 부족합니다.",
     2: "이미 보유 중이거나 더 높은 등급의 장비가 있습니다.",
     3: "잘못된 아이템 번호입니다.",
+}
+
+ERROR_MESSAGES = {
+    1: "방이 가득 차서 접속할 수 없습니다.",
+    2: "게임이 이미 진행 중입니다.",
+    3: "다른 플레이어의 접속이 끊겨 게임이 강제 종료되었습니다.",
 }
 
 
@@ -30,6 +37,10 @@ class ClientWorld:
         self.store_mode = False
         self.shop_message = ""           # [11/27] 최근 상점 구매 결과 안내 메시지
         self.result = None               # [11/30] 게임 종료 후 결과
+        self.error_message = None        # [12/1] 강제 종료/접속 거부 에러 메시지
+        self.waiting_count = 0           # [12/1] 로비 대기 인원 (1 ~ 3)
+        self._recent_mined = set()       # [12/1] 방금 GOLD_MINED 로 채굴 성공한 player_id
+        self.mining_results = {}         # [12/1] player_id -> {'kind': 'happy'|'sad', 'until': float}
 
     def init_from_start(self, time_limit, costs, players, gold_count, golds):
         self.time_limit = time_limit
@@ -47,6 +58,10 @@ class ClientWorld:
         self.team_gold = 0
         self.item_level = 0
         self.shop_message = ""
+        self.result = None
+        self.error_message = None
+        self._recent_mined.clear()
+        self.mining_results.clear()
         self.running = True
 
     def calc_dir(self, player_id, new_x, new_y):
@@ -91,7 +106,10 @@ class ClientWorld:
                     player['dy'] += dy
 
     def apply_world_message(self, name, payload):
-        if name == 'StoC_GAME_START':
+        if name == 'StoC_LOBBY_STATE':
+            count = protocol.unpack_lobby_state(payload) if isinstance(payload, (bytes, bytearray)) else payload
+            self.waiting_count = count
+        elif name == 'StoC_GAME_START':
             data = protocol.unpack_game_start(payload) if isinstance(payload, (bytes, bytearray)) else payload
             self.init_from_start(*data)
         elif name == 'StoC_GOLD_MINED':
@@ -106,6 +124,7 @@ class ClientWorld:
         elif name == 'StoC_STATE':
             data = protocol.unpack_state(payload) if isinstance(payload, (bytes, bytearray)) else payload
             remain_x10, team_gold, item_level, players = data
+            now = time.monotonic()
             for p_info in players:
                 if len(p_info) == 5:
                     player_id, x, y, direction, state = p_info
@@ -115,6 +134,14 @@ class ClientWorld:
                     player_id, x, y, state = p_info
                     player = self.players[player_id]
                     self.calc_dir(player_id, x, y)
+
+                # [12/1] 채굴(state == 2) 종료 직후 성공(Happy) / 실패(Sad) 애니메이션 0.5초 트리거
+                prev_state = player['state']
+                if prev_state == 2 and state != 2:
+                    kind = 'happy' if player_id in self._recent_mined else 'sad'
+                    self.mining_results[player_id] = {'kind': kind, 'until': now + 0.5}
+                    self._recent_mined.discard(player_id)
+
                 player['dx'] = float(x) - float(player['x'])
                 player['dy'] = float(y) - float(player['y'])
                 player['state'] = state
@@ -125,15 +152,29 @@ class ClientWorld:
             data = protocol.unpack_game_end(payload) if isinstance(payload, (bytes, bytearray)) else payload
             team_gold, _ = data                 # todo:11/31 화 이후 contributions 삭제할 예정
             self.result = (team_gold)
+            self.running = False
+        elif name == 'StoC_ERROR':
+            reason = protocol.unpack_error(payload) if isinstance(payload, (bytes, bytearray)) else payload
+            self.error_message = ERROR_MESSAGES.get(reason, f"오류가 발생했습니다. (코드: {reason})")
+            self.running = False
+        elif name == 'DISCONNECTED':
+            if self.result is None and self.error_message is None:
+                self.error_message = str(payload) if payload else "서버와의 연결이 끊어졌습니다."
+            self.running = False
 
     def update(self, dt):
         self.interpolate(dt)
+        now = time.monotonic()
+        expired = [pid for pid, info in self.mining_results.items() if now >= info['until']]
+        for pid in expired:
+            del self.mining_results[pid]
 
     def apply_gold_mined(self, spot_id, player_id, team_gold):
         # [11/24] GOLD_MINED 반영 : 해당 금괴를 지우면 GoldView 가 다음 프레임부터 그리지 않는다.
         self.golds.pop(spot_id, None)
         self.gold_count = len(self.golds)
         self.team_gold = team_gold
+        self._recent_mined.add(player_id)
 
     def apply_gold_respawn(self, golds):
         self.golds = {spot_id: {'x': x, 'y': y} for spot_id, x, y in golds}
@@ -179,4 +220,7 @@ class ClientWorld:
                 client.play_state(events)
 
     def print_data(self):
-        print(f"ClientWorld: time_limit={self.time_limit}, costs={self.costs}, players={self.players}, gold_count={self.gold_count}, golds={self.golds}, remain_x10={self.remain_x10}, team_gold={self.team_gold}, item_level={self.item_level}, selection={self.selection}")
+        print(f"ClientWorld: time_limit={self.time_limit}, costs={self.costs},"
+              f" players={self.players}, gold_count={self.gold_count}, "
+              f"golds={self.golds}, remain_x10={self.remain_x10}, "
+              f"team_gold={self.team_gold}, item_level={self.item_level}, selection={self.selection}")

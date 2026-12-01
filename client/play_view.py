@@ -1,8 +1,11 @@
 from pico2d import load_font
+from Dig_ani import Dig_ani
 from gold_view import GoldView
+from Happy import Happy
 from hud import HUD
 from map_view import MapView
 from player_view import PlayerView
+from Sad import Sad
 from Selection_view import Selection
 from Store import Store
 from end_view import Ending
@@ -28,6 +31,8 @@ class PlayView:
         self.golds = GoldView()
         self.hud = HUD()
         self.players = {}                   # player_id -> PlayerView (처음 나왔을 때 만든다)
+        self.dig_anis = {}                  # [12/1] player_id -> Dig_ani
+        self.result_anis = {}               # [12/1] player_id -> (kind, Happy|Sad)
         self.selection = Selection()
         self.store = Store()
         self.ending = Ending()
@@ -45,12 +50,44 @@ class PlayView:
         else:
             for player_id, data in world.players.items():
                 view = self._player_view(player_id)
+                is_mining = (data['state'] == 2)
                 view.set_state(
                     data['x'], data['y'], facing_from_dir(data['dir']),
                     moving=data['state'] == 1,
-                    mining=data['state'] == 2,
+                    mining=is_mining,
                 )
                 view.update()
+
+                # [12/1] 채굴 중 머리 위 애니메이션(Dig_ani)
+                if is_mining:
+                    if player_id not in self.dig_anis:
+                        self.dig_anis[player_id] = Dig_ani(data['x'], data['y'] + 40)
+                    else:
+                        self.dig_anis[player_id].x = data['x']
+                        self.dig_anis[player_id].y = data['y'] + 40
+                    self.dig_anis[player_id].update()
+                else:
+                    self.dig_anis.pop(player_id, None)
+
+            # [12/1] 채굴 성공(Happy) / 실패(Sad) 애니메이션 0.5초 동기화
+            for player_id in list(self.result_anis.keys()):
+                if player_id not in world.mining_results:
+                    del self.result_anis[player_id]
+
+            for player_id, info in world.mining_results.items():
+                pdata = world.players.get(player_id)
+                if pdata is None:
+                    continue
+                kind = info['kind']
+                if player_id not in self.result_anis or self.result_anis[player_id][0] != kind:
+                    ani = Happy(pdata['x'], pdata['y'] + 40) if kind == 'happy' else Sad(pdata['x'], pdata['y'] + 40)
+                    if kind == 'happy' and hasattr(ani, 'bgm2'):
+                        ani.bgm2.play()
+                    self.result_anis[player_id] = (kind, ani)
+                else:
+                    _, ani = self.result_anis[player_id]
+                    ani.x, ani.y = pdata['x'], pdata['y'] + 40
+                    ani.update()
 
     def draw(self, world):
         if world.store_mode:
@@ -72,6 +109,20 @@ class PlayView:
             # 화면 위쪽(y 가 큰 쪽)이 먼저 그려져야 아래쪽 캐릭터가 위에 겹쳐 보인다.
             for view in sorted(self.players.values(), key=lambda v: -v.y):
                 view.draw()
+            for ani in self.dig_anis.values():
+                ani.draw()
+            for _, ani in self.result_anis.values():
+                ani.draw()
             self.hud.draw(world.team_gold, world.remain_x10, world.item_level)
+
+    def draw_lobby(self, world):
+        self.map.draw()
+        self.shop_font.draw(340, 300, f"Waiting for players... ({world.waiting_count} / 3)", (255, 255, 255))
+
     def draw_ending(self, world):
         self.ending.draw(world.result)
+
+    def draw_error(self, world):
+        self.map.draw()
+        self.shop_font.draw(220, 320, world.error_message, (255, 90, 90))
+        self.shop_font.draw(300, 260, "[Press SPACE to Retry / ESC to Quit]", (255, 255, 255))

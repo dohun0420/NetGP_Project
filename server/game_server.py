@@ -42,6 +42,8 @@ class GameServer:
             last = now
 
             self.process_events()
+            if not running:
+                break
             self.update(dt)
             self.broadcast()
 
@@ -74,13 +76,16 @@ class GameServer:
                 self.handle_leave(event[1])
 
     def handle_join(self, session):
-        player_count = len(self.sessions)
-        if player_count >= 3:               # 최대 3명까지만 허용
-            packet = protocol.pack_lobby_state(player_count)   # 3명 이상이면 접속 거부
-            session.send(packet)            # 최대 인원 수용시 자동 시작 따라서 진행중 상태를 알려주고 접속 종료
+        if self.game_started:
+            session.send(protocol.pack_error(2))    # 사유 2 : 게임 진행 중
             session.close()
             return
-        session.player_id = player_count    # 0~2
+        player_count = len(self.sessions)
+        if player_count >= 3:                       # 최대 3명까지만 허용
+            session.send(protocol.pack_error(1))    # 사유 1 : 방이 가득 참
+            session.close()
+            return
+        session.player_id = player_count            # 0~2
         packet = protocol.pack_join_ok(session.player_id)
         session.send(packet)
         self.sessions.append(session)
@@ -112,7 +117,18 @@ class GameServer:
         if session in self.sessions:
             self.sessions.remove(session)
         session.close()                     # 이미 닫혀 있어도 안전하다
-        # TODO(11/31) 게임 중이면 강제 종료 : 남은 플레이어에게 ERROR(사유 3) 전송
+
+        # [12/1] 게임 진행 중 1명이라도 이탈하면 남은 전원에게 ERROR(사유 3) 전송 후 연결 종료
+        if self.game_started and self.world is not None and not self.world.ended:
+            err_packet = protocol.pack_error(protocol.ERR_PLAYER_LEFT)
+            for s in list(self.sessions):
+                s.send(err_packet)
+                s.close()
+            self.sessions.clear()
+            self.world.ended = True
+            self.stop()
+        elif not self.game_started:
+            self.broadcast_LobbyState()
 
     def handle_packet(self, session, ptype, payload):
         handler = self.packet_handlers.get(ptype)
@@ -151,6 +167,7 @@ class GameServer:
         waiting_count = len(self.sessions)
         packet = protocol.pack_lobby_state(waiting_count)
         address = ('<broadcast>', PORT - 1)  # 브로드캐스트 주소와 포트 설정
+        print(waiting_count)
         if self.udp_socket is not None:
             self.udp_socket.sendto(packet, address)
 
@@ -163,7 +180,6 @@ class GameServer:
 
     def broadcast(self):
         # [11/17] 게임 중 매 틱(20Hz) 현재 상태를 접속 중인 모든 세션에 보낸다.
-
         if self.world is None:              # 게임 시작 전(로비)에는 STATE 를 보내지 않는다
             return
         if self.world.ended:                # 게임 종료 후에는 STATE 를 보내지 않고, GAME_END 를 전송한다
@@ -199,3 +215,4 @@ class GameServer:
         for session in list(self.sessions):
             session.send(packet)
             session.close()
+        self.sessions.clear()
