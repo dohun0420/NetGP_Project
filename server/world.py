@@ -53,9 +53,9 @@ class Player:
             self.x += dx * speed_per_tick
             self.y += dy * speed_per_tick
 
-            # 맵 경계 처리
-            self.x = max(0, min(constants.WIDTH, self.x))
-            self.y = max(0, min(constants.HEIGHT, self.y))
+            # [12/1] 원작 플레이어 이동 범위 반영 : (0 <= x <= 1000), (0 <= y <= 330)
+            self.x = max(0, min(1000, self.x))
+            self.y = max(0, min(330, self.y))
 
 
 class GoldSpot:
@@ -185,6 +185,7 @@ class World:
         players = [(player.player_id, int(player.x), int(player.y), player.state)
                    for _, player in sorted(self.players.items())]  # player_id 순서로 고정
         return remain_x10, self.team_gold, self.item_level, players
+
 
 if __name__ == "__main__":
     # 테스트용 코드
