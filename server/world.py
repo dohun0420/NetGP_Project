@@ -39,10 +39,10 @@ class Player:
 
             if self.key_flags & 0x01:  # 위
                 dy += 1
-            if self.key_flags & 0x02:  # 아래
-                dy -= 1
-            if self.key_flags & 0x04:  # 왼쪽
+            if self.key_flags & 0x02:  # 왼쪽
                 dx -= 1
+            if self.key_flags & 0x04:  # 아래
+                dy -= 1
             if self.key_flags & 0x08:  # 오른쪽
                 dx += 1
 
@@ -176,8 +176,7 @@ class World:
             self.ended = True
 
     def calc_result(self):
-        contributions = [(player_id, player.mined) for player_id, player in sorted(self.players.items())]
-        return self.team_gold, contributions
+        return self.team_gold
 
     def snapshot(self):
         # 반환 : (remain_x10, team_gold, item_level, players)  players = [(player_id, x, y, state), ...]

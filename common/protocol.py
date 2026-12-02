@@ -198,22 +198,18 @@ def unpack_shop_result(payload):
     return result, item_id, item_level, team_gold
 
 
-# ---- 108  StoC_GAME_END : 종료 (final_gold u16, players[3]) -------------
-# mined 는 개인별 채굴 수
-def pack_game_end(final_gold, players):
+# ---- 108  StoC_GAME_END : 종료 (final_gold u16]) -------------
+
+def pack_game_end(final_gold):
     payload = struct.pack(BYTE_ORDER + 'H', final_gold)
-    for player in players:
-        payload += struct.pack(BYTE_ORDER + 'BH', *player)
-    _check_len("StoC_GAME_END", payload, 11)
+    _check_len("StoC_GAME_END", payload, 2)
     return _make_packet("StoC_GAME_END", payload)
 
 
 def unpack_game_end(payload):
-    _check_len("StoC_GAME_END", payload, 11)
-    (final_gold,) = struct.unpack(BYTE_ORDER + 'H', payload[:2])
-    players = [struct.unpack(BYTE_ORDER + 'BH', payload[2 + 3 * i:5 + 3 * i])
-               for i in range(3)]
-    return final_gold, players
+    _check_len("StoC_GAME_END", payload, 2)
+    final_gold = struct.unpack(BYTE_ORDER + 'H', payload)
+    return final_gold
 
 
 # ---- 109  StoC_ERROR : 에러 사유 (reason u8) -----------------------------
