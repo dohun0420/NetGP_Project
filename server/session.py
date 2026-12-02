@@ -1,7 +1,9 @@
 import socket
 import threading
+from time import time
 
 from common import protocol
+from common.constants import RECV_LIMIT
 from common.net_utils import PacketBuffer, send_packet
 
 # ---------------------------------------------------------------
@@ -15,6 +17,11 @@ EV_JOIN = 'join'
 EV_PACKET = 'packet'
 EV_LEAVE = 'leave'
 
+CLIENT_PACKET_TYPES = {
+    protocol.packet_types["CtoS_INPUT"],
+    protocol.packet_types["CtoS_SHOP_BUY"],
+}
+
 
 class ClientSession:
 
@@ -27,12 +34,22 @@ class ClientSession:
         self._closed = False
         self._close_lock = threading.Lock()
         self._thread = None
+        self._recv_second = None
+        self._recv_count = 0
 
     def start(self):
         """EV_JOIN 을 큐에 넣고 수신 스레드를 시작한다. (accept 직후 한 번 호출)"""
         self.event_queue.put((EV_JOIN, self))
         self._thread = threading.Thread(target=self.recv_loop, daemon=True)
         self._thread.start()
+
+    def _check_recv_limit(self):
+        current_second = int(time())
+        if current_second != self._recv_second:
+            self._recv_second = current_second
+            self._recv_count = 0
+        self._recv_count += 1
+        return self._recv_count <= RECV_LIMIT
 
     def recv_loop(self):
         """수신 스레드 : recv() -> PacketBuffer 로 조립 -> 패킷마다 EV_PACKET 을 큐에 넣는다.
@@ -47,7 +64,11 @@ class ClientSession:
                 if not data:
                     break                       # 상대가 연결을 닫았다
                 for packet in buffer.feed(data):
+                    if not self._check_recv_limit():
+                        return
                     ptype, length = protocol.unpack_header(packet[:3])
+                    if ptype not in CLIENT_PACKET_TYPES or length != 1:
+                        return
                     self.event_queue.put((EV_PACKET, self, ptype, packet[3:3 + length]))
         except (OSError, ValueError):
             pass                                # 연결 끊김(reset) 또는 잘못된 패킷 길이 -> 접속 종료로 처리

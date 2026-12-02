@@ -14,6 +14,9 @@ TICK_RATE = 1 / 20
 # 게임 제한 시간 (초)
 TIME_LIMIT = 180
 
+# 세션당 초당 수신 상한
+RECV_LIMIT = 60
+
 # 채굴지점 개수
 GOLD_SPOT_COUNT = 20
 
