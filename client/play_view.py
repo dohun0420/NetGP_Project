@@ -1,4 +1,5 @@
 from pico2d import load_font
+from BGM import BGM
 from Dig_ani import Dig_ani
 from gold_view import GoldView
 from Happy import Happy
@@ -27,6 +28,8 @@ class PlayView:
     # 플레이 화면 하나를 그린다. 서버가 보낸 값을 담은 ClientWorld 를 받아서
     # 배경 -> 금괴 -> 플레이어 3명 -> HUD 순서로 그리기만 한다. (이동 · 채굴 · 시간 계산은 서버가 한다)
     def __init__(self):
+        self.tracks = {}
+        self.current_track = None
         self.map = MapView()
         self.golds = GoldView()
         self.hud = HUD()
@@ -38,12 +41,24 @@ class PlayView:
         self.ending = Ending()
         self.shop_font = load_font('gulim.ttc', 28)     # 폰트 객체 재사용 / 한글 폰트 깨짐 현상으로 인해 변경
 
+    def set_bgm(self, filename):
+        if filename == self.current_track:
+            return
+        if self.current_track is not None:
+            self.tracks[self.current_track].stop()
+        if filename is not None:
+            if filename not in self.tracks:
+                self.tracks[filename] = BGM(filename)
+            self.tracks[filename].play()
+        self.current_track = filename
+
     def _player_view(self, player_id):
         if player_id not in self.players:
             self.players[player_id] = PlayerView(player_id)
         return self.players[player_id]
 
     def update(self, world):
+        self.set_bgm('Store.mp3' if world.store_mode else 'Cave.mp3')
         # 매 프레임 호출 : 서버 값을 PlayerView 에 넣고, 애니메이션 프레임을 진행한다.
         if world.store_mode:
             self.selection.move(world.selection)
@@ -120,9 +135,11 @@ class PlayView:
         self.shop_font.draw(340, 300, f"Waiting for players... ({world.waiting_count} / 3)", (255, 255, 255))
 
     def draw_ending(self, world):
+        self.set_bgm('Ending.mp3')
         self.ending.draw(world.result)
 
     def draw_error(self, world):
+        self.set_bgm(None)
         self.map.draw()
         self.shop_font.draw(220, 320, world.error_message, (255, 90, 90))
         self.shop_font.draw(300, 260, "[Press SPACE to Retry / ESC to Quit]", (255, 255, 255))
