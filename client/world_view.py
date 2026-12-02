@@ -38,7 +38,7 @@ class ClientWorld:
         self.shop_message = ""           # [11/27] 최근 상점 구매 결과 안내 메시지
         self.result = None               # [11/30] 게임 종료 후 결과
         self.error_message = None        # [12/1] 강제 종료/접속 거부 에러 메시지
-        self.waiting_count = 0           # [12/1] 로비 대기 인원 (1 ~ 3)
+        self.waiting_count = 1           # [12/2] 로비 대기 인원 (접속 직후 본인 포함 1명부터 표시)
         self._recent_mined = set()       # [12/1] 방금 GOLD_MINED 로 채굴 성공한 player_id
         self.mining_results = {}         # [12/1] player_id -> {'kind': 'happy'|'sad', 'until': float}
 
@@ -107,8 +107,8 @@ class ClientWorld:
 
     def apply_world_message(self, name, payload):
         if name == 'StoC_LOBBY_STATE':
-            count = protocol.unpack_lobby_state(payload) if isinstance(payload, (bytes, bytearray)) else payload
-            self.waiting_count = count
+            val = protocol.unpack_lobby_state(payload) if isinstance(payload, (bytes, bytearray)) else payload
+            self.waiting_count = val[0] if isinstance(val, tuple) else val
         elif name == 'StoC_GAME_START':
             data = protocol.unpack_game_start(payload) if isinstance(payload, (bytes, bytearray)) else payload
             self.init_from_start(*data)
@@ -160,7 +160,7 @@ class ClientWorld:
             self.running = False
         elif name == 'DISCONNECTED':
             if self.result is None and self.error_message is None:
-                self.error_message = str(payload) if payload else "서버와의 연결이 끊어졌습니다."
+                self.error_message = "다른 플레이어의 접속이 끊겨 게임이 강제 종료되었습니다."
             self.running = False
 
     def update(self, dt):
@@ -198,8 +198,21 @@ class ClientWorld:
         elif event.key == sdl2.SDLK_d:      # 1,3 면 3, 2,4 면 4
             self.selection = 3 if self.selection in (1, 3) else 4
 
+    def _stop_player_movement(self, client):
+        # 상점 진입 시 기존에 눌려 있던 이동 키(WASD)를 모두 뗀 것으로 처리해 서버에 정지 전송
+        if client is None:
+            return
+        release_events = []
+        for key in (sdl2.SDLK_w, sdl2.SDLK_a, sdl2.SDLK_s, sdl2.SDLK_d):
+            ev = sdl2.SDL_Event()
+            ev.type = sdl2.SDL_KEYUP
+            ev.key.keysym.sym = key
+            release_events.append(ev)
+        client.play_state(release_events)
+
     def handle_event(self, events, client):     # 상점 모드 전환 및 구매 요청 처리
         if self.store_mode:
+            keyup_events = []
             for event in events:
                 if event.type == sdl2.SDL_KEYDOWN:
                     if event.key == sdl2.SDLK_p:
@@ -212,11 +225,18 @@ class ClientWorld:
                             client.send_shop_buy(self.selection)
                     else:
                         self.handle_store_key(event)
+                elif event.type == sdl2.SDL_KEYUP:
+                    keyup_events.append(event)
+            # 상점 안에서 이동 키를 떼더라도 play_state 내부 눌림 목록에서 제거되도록 전달
+            if keyup_events and client is not None:
+                client.play_state(keyup_events)
         else:
             for event in events:
                 if event.type == sdl2.SDL_KEYDOWN:
                     if event.key == sdl2.SDLK_p:
                         self.store_mode = True
+                        self._stop_player_movement(client)
+                        return
             if client is not None:
                 client.play_state(events)
 
