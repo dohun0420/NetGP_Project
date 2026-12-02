@@ -17,6 +17,11 @@ EV_JOIN = 'join'
 EV_PACKET = 'packet'
 EV_LEAVE = 'leave'
 
+CLIENT_PACKET_TYPES = {
+    protocol.packet_types["CtoS_INPUT"],
+    protocol.packet_types["CtoS_SHOP_BUY"],
+}
+
 
 class ClientSession:
 
@@ -62,6 +67,8 @@ class ClientSession:
                     if not self._check_recv_limit():
                         return
                     ptype, length = protocol.unpack_header(packet[:3])
+                    if ptype not in CLIENT_PACKET_TYPES or length != 1:
+                        return
                     self.event_queue.put((EV_PACKET, self, ptype, packet[3:3 + length]))
         except (OSError, ValueError):
             pass                                # 연결 끊김(reset) 또는 잘못된 패킷 길이 -> 접속 종료로 처리
