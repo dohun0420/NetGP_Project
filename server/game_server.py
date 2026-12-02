@@ -168,10 +168,11 @@ class GameServer:
             session.send(packet)
 
     def broadcast_LobbyState(self):
-        # 대기 인원수를 모든 세션에 전송한다. (게임 시작 전 로비 상태)
         waiting_count = len(self.sessions)
         packet = protocol.pack_lobby_state(waiting_count)
         print(waiting_count)
+
+        # 1) 기존 UDP 브로드캐스트 유지
         if self.udp_socket is not None:
             for target in ('<broadcast>', '127.255.255.255', '127.0.0.1'):
                 try:
@@ -180,6 +181,12 @@ class GameServer:
                 except OSError:
                     continue
 
+         # 2) 접속된 모든 TCP 클라이언트에게도 직접 전송
+        for session in list(self.sessions):
+            try:
+                session.sock.sendall(packet)
+            except OSError:
+                pass
     # ------------------------------------------------------------ 매 틱 처리
     def update(self, dt, input_datas=None):
         if input_datas is None:

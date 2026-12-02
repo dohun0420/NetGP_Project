@@ -1,3 +1,4 @@
+import time
 from pico2d import load_font
 from BGM import BGM
 from Dig_ani import Dig_ani
@@ -40,6 +41,7 @@ class PlayView:
         self.store = Store()
         self.ending = Ending()
         self.shop_font = load_font('gulim.ttc', 28)     # 폰트 객체 재사용 / 한글 폰트 깨짐 현상으로 인해 변경
+        self.last_update_time = None
 
     def set_bgm(self, filename):
         if filename == self.current_track:
@@ -58,11 +60,17 @@ class PlayView:
         return self.players[player_id]
 
     def update(self, world):
+        now = time.monotonic()
+        dt = 0.016 if self.last_update_time is None else (now - self.last_update_time)
+        self.last_update_time = now
+
         self.set_bgm('Store.mp3' if world.store_mode else 'Cave.mp3')
         # 매 프레임 호출 : 서버 값을 PlayerView 에 넣고, 애니메이션 프레임을 진행한다.
         if world.store_mode:
             self.selection.move(world.selection)
         else:
+            self.golds.update(dt, world.golds)  # [12/2] 금괴 스팟 개별 랜덤 애니메이션 업데이트
+
             for player_id, data in world.players.items():
                 view = self._player_view(player_id)
                 is_mining = (data['state'] == 2)
@@ -111,11 +119,11 @@ class PlayView:
             self.hud.draw_count_only(world.team_gold)  # 상점 모드에서는 gold count 만 그린다.
             # [11/27] 서버가 GAME_START 로 전달한 3인 기준 비용표 및 보유/구매 결과 표시
             if len(world.costs) == 4:
-                cost_positions = ((315, 354), (315, 164), (815, 354), (815, 164))
+                cost_positions = ((320, 360), (320, 170), (815, 360), (815, 170))
                 for idx, (cx, cy) in enumerate(cost_positions, start=1):
-                    label = "OWNED" if world.item_level >= idx else f"COST: {world.costs[idx - 1]}"
-                    color = (100, 255, 100) if world.item_level >= idx else (0, 0, 0)
-                    self.shop_font.draw(cx, cy , label, color)
+                    label = "OWNED" if world.item_level >= idx else f"X {world.costs[idx - 1]}"
+                    color = (255, 255, 255) if world.item_level >= idx else (40, 40, 40)
+                    self.shop_font.draw(cx, cy, label, color)
             if world.shop_message:
                 self.shop_font.draw(320, 510, world.shop_message, (255, 230, 100))
         else:
@@ -141,5 +149,5 @@ class PlayView:
     def draw_error(self, world):
         self.set_bgm(None)
         self.map.draw()
-        self.shop_font.draw(220, 320, world.error_message, (255, 90, 90))
-        self.shop_font.draw(300, 260, "[Press SPACE to Retry / ESC to Quit]", (255, 255, 255))
+        self.shop_font.draw(120, 320, world.error_message, (255, 90, 90))
+        self.shop_font.draw(260, 260, "[Press SPACE to Retry / ESC to Quit]", (255, 255, 255))
