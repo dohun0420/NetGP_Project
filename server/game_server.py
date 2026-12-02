@@ -2,6 +2,7 @@ import os
 import queue
 import sys
 import time
+import threading
 
 sys.path.append(os.path.dirname(os.path.abspath(os.path.dirname(__file__))))
 
@@ -16,33 +17,36 @@ class GameServer:
     # 게임 루프(20Hz). run() 은 게임 상태를 수정하는 유일한 스레드에서 돈다.
     # 수신 스레드들은 event_queue 에 넣기만 하고, 이 클래스가 꺼내서 처리한다.
 
-    def __init__(self, event_queue, udp_socket=None):
+    def __init__(self, event_queue, udp_socket=None, stop_event=None):
         self.event_queue = event_queue
         self.sessions = []                  # 접속 중인 세션 (게임 루프 스레드만 수정한다)
         self.game_started = False           # GAME_START 중복 전송 방지
         self.udp_socket = udp_socket
         self.world = None                   # [11/17] 게임 시작 때 만들어진다 (start_game)
         self.input_datas = {}               # [11/19] 플레이어별 입력 상태를 저장한다. player_id -> key_flags
+        self.running = False
         # 패킷 종류 -> 처리 함수. 새 패킷을 처리하는 함수를 만들면 여기에 한 줄 추가한다. 서버가 처리하니 CtoS_ 패킷만 들어간다.
         self.packet_handlers = {
             protocol.packet_types["CtoS_INPUT"]: self.handle_input,
             protocol.packet_types["CtoS_SHOP_BUY"]: self.handle_shop_buy,
         }
+        if stop_event is not None:
+            self.stop_event = stop_event
+        else:
+            self.stop_event = threading.Event()
 
     # ------------------------------------------------------------ 게임 루프
     def run(self):
         # 고정 주기 루프 : 이벤트 처리 -> 월드 갱신 -> 브로드캐스트 -> 남은 시간만큼 sleep.
-        global running
-        running = True
-
+        self.running = True
         last = next_tick = time.perf_counter()
-        while running:
+        while self.running:
             now = time.perf_counter()
             dt = now - last                 # 직전 틱 이후 실제로 지난 시간(초)
             last = now
 
             self.process_events()
-            if not running:
+            if not self.running:
                 break
             self.update(dt)
             self.broadcast()
@@ -50,14 +54,15 @@ class GameServer:
             # sleep 보정 : "처리 시간 + sleep" 이 항상 TICK_RATE 가 되도록 다음 틱 시각을 기준으로 잔다.
             next_tick += TICK_RATE
             wait = next_tick - time.perf_counter()
-            if wait > 0:
+            if wait > 0.0:
                 time.sleep(wait)
             else:
                 next_tick = time.perf_counter()     # 처리가 밀렸으면 따라잡으려고 연속 실행하지 않는다
+        return
 
     def stop(self):
-        global running
-        running = False
+        self.running = False
+        self.stop_event.set()
 
     # ------------------------------------------------------------ 이벤트 처리
     def process_events(self):
@@ -215,7 +220,7 @@ class GameServer:
     def broadcast_game_end(self):
         self.world.calc_result()
         result = self.world.result
-        packet = protocol.pack_game_end(*result)
+        packet = protocol.pack_game_end(result)
         for session in list(self.sessions):
             session.send(packet)
             session.close()

@@ -150,8 +150,9 @@ class ClientWorld:
             self.item_level = item_level
         elif name == 'StoC_GAME_END':
             data = protocol.unpack_game_end(payload) if isinstance(payload, (bytes, bytearray)) else payload
-            team_gold, _ = data                 # todo:11/31 화 이후 contributions 삭제할 예정
-            self.result = (team_gold)
+            team_gold = int.from_bytes(data) if isinstance(payload, (bytes, bytearray)) else payload
+            self.result = team_gold[0] if isinstance(team_gold, tuple) else team_gold
+            print(self.result)
             self.running = False
         elif name == 'StoC_ERROR':
             reason = protocol.unpack_error(payload) if isinstance(payload, (bytes, bytearray)) else payload
