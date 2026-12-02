@@ -83,7 +83,7 @@ def main():
             # [임시 추가 끝]
             #msgs = client.poll()  # 테스트시 위의 같은 코드를 주석처리 하고 해당 코드를 활성화
     # [임시 추가 - 나중에 삭제] 서버 접속 실패 시 에러 화면 표시
-    else:
+    elif world.error_message is not None:
         world.error_message = getattr(client, 'last_error', None) or "서버에 접속할 수 없습니다."
         pico2d.clear_canvas()
         render.draw_error(world)
@@ -98,7 +98,7 @@ def main():
             elif event.type == pico2d.SDL_KEYDOWN and event.key == pico2d.SDLK_ESCAPE:
                 return
         # [임시 추가 - 나중에 삭제] 종료 화면 CPU 점유율 방지용 딜레이
-        pico2d.delay(0.01)
+        pico2d.delay(0.1)
         # [임시 추가 끝]
 
 
