@@ -16,7 +16,3 @@ def generate_gold_spots(count=GOLD_SPOT_COUNT):
     return spots
 
 
-if __name__ == "__main__":
-    spots = generate_gold_spots()
-    for spot in spots:
-        print(f"Spot ID: {spot[0]}, X: {spot[1]}, Y: {spot[2]}")
