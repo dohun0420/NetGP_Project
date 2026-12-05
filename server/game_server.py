@@ -17,11 +17,10 @@ class GameServer:
     # 게임 루프(20Hz). run() 은 게임 상태를 수정하는 유일한 스레드에서 돈다.
     # 수신 스레드들은 event_queue 에 넣기만 하고, 이 클래스가 꺼내서 처리한다.
 
-    def __init__(self, event_queue, udp_socket=None, stop_event=None):
+    def __init__(self, event_queue, stop_event=None):
         self.event_queue = event_queue
         self.sessions = []                  # 접속 중인 세션 (게임 루프 스레드만 수정한다)
         self.game_started = False           # GAME_START 중복 전송 방지
-        self.udp_socket = udp_socket
         self.world = None                   # [11/17] 게임 시작 때 만들어진다 (start_game)
         self.input_datas = {}               # [11/19] 플레이어별 입력 상태를 저장한다. player_id -> key_flags
         self.running = False
@@ -37,7 +36,7 @@ class GameServer:
 
     # ------------------------------------------------------------ 게임 루프
     def run(self):
-        # 고정 주기 루프 : 이벤트 처리 -> 월드 갱신 -> 브로드캐스트 -> 남은 시간만큼 sleep.
+        # 고정 주기 루프 : 이벤트 처리 -> 월드 갱신 -> 동기화 -> 남은 시간만큼 sleep.
         self.running = True
         last = next_tick = time.perf_counter()
         while self.running:
@@ -49,7 +48,7 @@ class GameServer:
             if not self.running:
                 break
             self.update(dt)
-            self.broadcast()
+            self.sync()
 
             # sleep 보정 : "처리 시간 + sleep" 이 항상 TICK_RATE 가 되도록 다음 틱 시각을 기준으로 잔다.
             next_tick += TICK_RATE
@@ -94,7 +93,7 @@ class GameServer:
         packet = protocol.pack_join_ok(session.player_id)
         session.send(packet)
         self.sessions.append(session)
-        self.broadcast_LobbyState()
+        self.lobby_state()
         self.start_game()
 
     def start_game(self):
@@ -115,8 +114,6 @@ class GameServer:
             self.world.golds[spot_id] = GoldSpot(spot_id, x, y)
         for session in self.sessions:
             session.send(packet)
-        # 동작 확인을 위해 print
-        print(f"GAME_START sent to {len(self.sessions)} players: costs={costs}, gold_count={gold_count}, golds={golds}")
 
     def handle_leave(self, session):
         if session in self.sessions:
@@ -133,7 +130,7 @@ class GameServer:
             self.world.ended = True
             self.stop()
         elif not self.game_started:
-            self.broadcast_LobbyState()
+            self.lobby_state()
 
     def handle_packet(self, session, ptype, payload):
         handler = self.packet_handlers.get(ptype)
@@ -160,33 +157,19 @@ class GameServer:
             result, item_id, self.world.item_level, self.world.team_gold
         )
         if result == 0:
-            # 구매 성공 시 전원에게 브로드캐스트 (계획서 5.4절 규칙)
             for s in list(self.sessions):
                 s.send(packet)
         else:
             # 구매 실패 시 요청한 플레이어에게만 응답
             session.send(packet)
 
-    def broadcast_LobbyState(self):
+    def lobby_state(self):
         waiting_count = len(self.sessions)
         packet = protocol.pack_lobby_state(waiting_count)
-        print(waiting_count)
 
-        # 1) 기존 UDP 브로드캐스트 유지
-        if self.udp_socket is not None:
-            for target in ('<broadcast>', '127.255.255.255', '127.0.0.1'):
-                try:
-                    self.udp_socket.sendto(packet, (target, PORT - 1))
-                    break
-                except OSError:
-                    continue
-
-         # 2) 접속된 모든 TCP 클라이언트에게도 직접 전송
         for session in list(self.sessions):
-            try:
-                session.sock.sendall(packet)
-            except OSError:
-                pass
+            session.send(packet)
+   
     # ------------------------------------------------------------ 매 틱 처리
     def update(self, dt, input_datas=None):
         if input_datas is None:
@@ -194,28 +177,28 @@ class GameServer:
         if self.world is not None:          # 게임 시작 후에만 월드를 진행시킨다 (타이머 감소 · 이동)
             self.world.update(dt, input_datas)
 
-    def broadcast(self):
+    def sync(self):
         # [11/17] 게임 중 매 틱(20Hz) 현재 상태를 접속 중인 모든 세션에 보낸다.
         if self.world is None:              # 게임 시작 전(로비)에는 STATE 를 보내지 않는다
             return
         if self.world.ended:                # 게임 종료 후에는 STATE 를 보내지 않고, GAME_END 를 전송한다
-            self.broadcast_game_end()
+            self.game_end()
             self.stop()
             return
-        self.broadcast_gold_mined()         # [11/24] STATE 보다 먼저 채굴 완료 이벤트를 전송한다
-        self.broadcast_gold_respawn()       # 마지막 GOLD_MINED 뒤에 새 금괴 위치를 전송한다
+        self.gold_mined()                   # [11/24] STATE 보다 먼저 채굴 완료 이벤트를 전송한다
+        self.gold_respawn()                 # 마지막 GOLD_MINED 뒤에 새 금괴 위치를 전송한다
         packet = protocol.pack_state(*self.world.snapshot())    # 같은 패킷을 모두에게 보낸다
         for session in list(self.sessions):                     # 전송 실패 시 세션이 닫힐 수 있어 복사본으로 순회
             session.send(packet)
 
-    def broadcast_gold_mined(self):
+    def gold_mined(self):
         # [11/24] 이번 틱에 채굴 완료된 금괴 이벤트를 접속 중인 모든 세션에 보낸다.
         for spot_id, player_id, team_gold in self.world.pop_events():
             packet = protocol.pack_gold_mined(spot_id, player_id, team_gold)
             for session in list(self.sessions):
                 session.send(packet)
 
-    def broadcast_gold_respawn(self):
+    def gold_respawn(self):
         golds = self.world.pending_gold_respawn
         if golds is None:
             return
@@ -224,7 +207,7 @@ class GameServer:
             session.send(packet)
         self.world.pending_gold_respawn = None
 
-    def broadcast_game_end(self):
+    def game_end(self):
         self.world.calc_result()
         result = self.world.result
         packet = protocol.pack_game_end(result)
