@@ -228,24 +228,3 @@ class NetworkClient:
             except OSError:
                 pass
             self.udp_sock = None
-
-
-if __name__ == "__main__":
-    from client.world_view import ClientWorld
-
-    keys = {'w', 'a', 'space'}
-    flags = NetworkClient.keys_to_flags(NetworkClient, keys)
-    print(flags)
-    client = NetworkClient()
-    world = ClientWorld()
-    if client.connect(title(), PORT) and client.connect_udp(PORT - 1):
-        print("서버 접속 성공")
-        while True:
-            msgs = client.poll()
-            for name, value in msgs:
-                world.apply_world_message(name, value)
-                print(name, value)
-            if not client.running:
-                break
-    else:
-        print(client.last_error)
