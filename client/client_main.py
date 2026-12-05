@@ -20,9 +20,6 @@ def main():
     render = play_view.PlayView()
     last_frame_time = time.monotonic()
 
-    # [임시 추가 - 나중에 삭제] 한 PC 테스트 시 UDP 포트 충돌 무시용
-    client.connect_udp(PORT - 1)
-    # [임시 추가 끝]
 
     if client.connect(server_ip, PORT):
 

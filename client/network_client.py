@@ -41,12 +41,10 @@ def title():
 class NetworkClient:
     def __init__(self):
         self.sock = None            # TCP 소켓
-        self.udp_sock = None        # UDP 브로드캐스트 수신 전용 소켓 (TCP 소켓과 분리)
         self.inbox = queue.Queue()  # 수신 스레드 -> 메인 스레드. 항목 : (이름, 값)
         self.running = False
         self.last_error = ''
         self._thread = None
-        self._udp_thread = None
         self.keys = set()           # 눌린 키 상태를 저장하는 집합
         self.last_input_time = 0.0  # 마지막으로 send_input()을 호출한 시간
         self.last_sent_flags = None
@@ -64,21 +62,6 @@ class NetworkClient:
         self.running = True
         self._thread = threading.Thread(target=self.recv_loop, daemon=True)
         self._thread.start()
-        return True
-
-    def connect_udp(self, port=PORT - 1):
-        # UDP 브로드캐스트 수신 소켓을 열고 수신 스레드를 시작한다.
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind(('', port))
-        except OSError as e:
-            self.last_error = f'UDP 서버에 접속할 수 없습니다. ({e})'
-            return False
-        sock.settimeout(0.5)
-        self.udp_sock = sock
-        self._udp_thread = threading.Thread(target=self.recv_loop_udp, daemon=True)
-        self._udp_thread.start()
         return True
 
     def recv_loop(self):
@@ -101,21 +84,6 @@ class NetworkClient:
             self._shutdown_socket()
             if was_running:             # 내가 close() 한 경우가 아니라 서버/네트워크 때문에 끊긴 경우만 알린다
                 self.inbox.put((DISCONNECTED, '서버와의 연결이 끊어졌습니다.'))
-
-    def recv_loop_udp(self):
-        buffer = PacketBuffer()
-        try:
-            while self.running and self.udp_sock is not None:
-                try:
-                    data, _ = self.udp_sock.recvfrom(4096)
-                except socket.timeout:
-                    continue
-                if not data:
-                    continue
-                for packet in buffer.feed(data):
-                    self._dispatch(packet)
-        except (OSError, ValueError):
-            pass
 
     def _dispatch(self, packet):
         ptype, length = protocol.unpack_header(packet[:3])
@@ -221,10 +189,3 @@ class NetworkClient:
             except OSError:
                 pass
             self.sock = None
-
-        if self.udp_sock is not None:
-            try:
-                self.udp_sock.close()
-            except OSError:
-                pass
-            self.udp_sock = None
