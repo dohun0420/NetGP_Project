@@ -63,7 +63,6 @@ class GoldSpot:
         self.spot_id = spot_id
         self.x = x
         self.y = y
-        self.miner = None              # 채굴 점유자
 
 
 class World:
@@ -135,7 +134,7 @@ class World:
         return nearest
 
     def pop_events(self):
-        # [11/24] 쌓인 이벤트를 꺼내고 비운다. (GameServer.broadcast_gold_mined 가 호출)
+        # [11/24] 쌓인 이벤트를 꺼내고 비운다. (GameServer.gold_mined 가 호출)
         events, self.events = self.events, []
         return events
 
@@ -171,7 +170,7 @@ class World:
         # 5. 타이머 갱신과 종료 판정. 상점이 열려 있어도 시간은 흐른다.
         self.remain = max(0.0, self.remain - dt)
         if self.remain <= 0:
-            # 종료 시점의 결과를 저장해 두고, 이후 GameServer.broadcast_game_end()에서 GAME_END 패킷으로 전송한다.
+            # 종료 시점의 결과를 저장해 두고, 이후 GameServer.game_end()에서 GAME_END 패킷으로 전송한다.
             self.result = self.calc_result()
             self.ended = True
 
@@ -186,20 +185,3 @@ class World:
         return remain_x10, self.team_gold, self.item_level, players
 
 
-if __name__ == "__main__":
-    # 테스트용 코드
-    world = World()
-    world.players[0] = Player(0, 400.9, 299.2)
-    world.players[1] = Player(1, 500, 300)
-    world.players[2] = Player(2, 600, 300)
-    world.update(0.4, {0: 0, 1: 0x09, 2: 0})  # 0.4초 동안 입력 적용
-    for player_id, player in world.players.items():
-        print(f"Player {player_id}: x={player.x}, y={player.y}, state={player.state}")
-    # try_buy 테스트
-    world.team_gold = 11
-    print(world.try_buy(1))  # 장갑 구매 시도, 성공하면 0 반환
-    print(world.item_level)  # item_level이 1로 올라 있는지 확인
-    print(world.team_gold)
-    print(world.try_buy(1))  # 이미 장갑을 가지고 있으므로 2 반환
-    print(world.try_buy(5))  # 잘못된 아이템 번호이므로 3 반환
-    print(world.try_buy(2))  # 삽 구매 시도, 골드 부족이면 1 반환
