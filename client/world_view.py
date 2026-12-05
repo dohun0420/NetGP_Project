@@ -152,7 +152,6 @@ class ClientWorld:
             data = protocol.unpack_game_end(payload) if isinstance(payload, (bytes, bytearray)) else payload
             team_gold = int.from_bytes(data) if isinstance(payload, (bytes, bytearray)) else payload
             self.result = team_gold[0] if isinstance(team_gold, tuple) else team_gold
-            print(self.result)
             self.running = False
         elif name == 'StoC_ERROR':
             reason = protocol.unpack_error(payload) if isinstance(payload, (bytes, bytearray)) else payload
@@ -239,9 +238,3 @@ class ClientWorld:
                         return
             if client is not None:
                 client.play_state(events)
-
-    def print_data(self):
-        print(f"ClientWorld: time_limit={self.time_limit}, costs={self.costs},"
-              f" players={self.players}, gold_count={self.gold_count}, "
-              f"golds={self.golds}, remain_x10={self.remain_x10}, "
-              f"team_gold={self.team_gold}, item_level={self.item_level}, selection={self.selection}")

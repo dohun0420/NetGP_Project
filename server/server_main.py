@@ -12,10 +12,8 @@ from server.session import ClientSession
 #'0.0.0.0' = INADDR_ANY
 def main(host='0.0.0.0', port=PORT, game_server=None):
     if game_server is None:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         stop_event = threading.Event()
-        game_server = GameServer(queue.Queue(), udp_socket=sock, stop_event=stop_event)  # UDP 소켓을 만들어서 게임 서버에 넘긴다
+        game_server = GameServer(queue.Queue(), stop_event=stop_event)
     event_queue = game_server.event_queue       # 수신 스레드들이 이벤트를 넣는 큐 (게임 루프가 꺼내 처리)
     sessions = []
 
@@ -27,7 +25,7 @@ def main(host='0.0.0.0', port=PORT, game_server=None):
         server_sock.listen()
         server_sock.settimeout(0.5)  # accept() 가 0.5초마다 깨어나 종료 요청(running)을 확인한다
         address, port = server_sock.getsockname()
-        print(f"서버 시작 : {address}:{port})")
+        print(f"서버 시작 : {address}:{port}")
         try:
             while not stop_event.is_set():
                 try:
