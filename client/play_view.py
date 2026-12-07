@@ -1,7 +1,6 @@
 import time
 from pico2d import load_font
 from BGM import BGM
-from Dig_ani import Dig_ani
 from gold_view import GoldView
 from Happy import Happy
 from hud import HUD
@@ -35,7 +34,6 @@ class PlayView:
         self.golds = GoldView()
         self.hud = HUD()
         self.players = {}                   # player_id -> PlayerView (처음 나왔을 때 만든다)
-        self.dig_anis = {}                  # [12/1] player_id -> Dig_ani
         self.result_anis = {}               # [12/1] player_id -> (kind, Happy|Sad)
         self.selection = Selection()
         self.store = Store()
@@ -79,18 +77,7 @@ class PlayView:
                     moving=data['state'] == 1,
                     mining=is_mining,
                 )
-                view.update()
-
-                # [12/1] 채굴 중 머리 위 애니메이션(Dig_ani)
-                if is_mining:
-                    if player_id not in self.dig_anis:
-                        self.dig_anis[player_id] = Dig_ani(data['x'], data['y'] + 40)
-                    else:
-                        self.dig_anis[player_id].x = data['x']
-                        self.dig_anis[player_id].y = data['y'] + 40
-                    self.dig_anis[player_id].update()
-                else:
-                    self.dig_anis.pop(player_id, None)
+                view.update()       # [12/7] 채굴 중 머리 위 애니메이션(Dig_ani)은 PlayerView 가 그린다 (중복 생성 제거)
 
             # [12/1] 채굴 성공(Happy) / 실패(Sad) 애니메이션 0.5초 동기화
             for player_id in list(self.result_anis.keys()):
@@ -132,8 +119,6 @@ class PlayView:
             # 화면 위쪽(y 가 큰 쪽)이 먼저 그려져야 아래쪽 캐릭터가 위에 겹쳐 보인다.
             for view in sorted(self.players.values(), key=lambda v: -v.y):
                 view.draw()
-            for ani in self.dig_anis.values():
-                ani.draw()
             for _, ani in self.result_anis.values():
                 ani.draw()
             self.hud.draw(world.team_gold, world.remain_x10, world.item_level)
@@ -150,4 +135,4 @@ class PlayView:
         self.set_bgm(None)
         self.map.draw()
         self.shop_font.draw(120, 320, world.error_message, (255, 90, 90))
-        self.shop_font.draw(260, 260, "[Press SPACE to Retry / ESC to Quit]", (255, 255, 255))
+        self.shop_font.draw(370, 260, "[Press ESC to Quit]", (255, 255, 255))

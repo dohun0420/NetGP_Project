@@ -66,10 +66,11 @@ class NetworkClient:
 
     def recv_loop(self):
         buffer = PacketBuffer()
+        sock = self.sock                # [12/7] close() 가 self.sock 을 None 으로 바꿔도 이 스레드는 자기 소켓을 쓴다
         try:
             while self.running:
                 try:
-                    data = self.sock.recv(4096)
+                    data = sock.recv(4096)
                 except socket.timeout:
                     continue
                 if not data:
@@ -104,13 +105,19 @@ class NetworkClient:
                 return messages
 
     def send(self, packet):
-        if not self.running:
+        sock = self.sock
+        if not self.running or sock is None:
             return False
         try:
-            send_packet(self.sock, packet)
+            send_packet(sock, packet)
             return True
         except OSError:
-            self._shutdown_socket()
+            # [12/7] 여기서 self.sock 을 None 으로 만들면 다음 프레임의 send() 가 None.sendall 로 죽을 수 있었다.
+            #        소켓만 끊어 두면 수신 스레드가 깨어나 정리하고 DISCONNECTED 를 알린다.
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             return False
 
     def keys_to_flags(self, keys, key_flags=0):
@@ -133,6 +140,7 @@ class NetworkClient:
         return self.send(protocol.pack_input(key_flags))
 
     def play_state(self, events):
+        space_tapped = False                # [12/7] 이번 프레임에 Space 를 누른 적이 있는지
         for event in events:
             if event.type == SDL_KEYDOWN:
                 if event.key == SDLK_w:
@@ -147,6 +155,7 @@ class NetworkClient:
                     self.keys.add('p')
                 elif event.key == SDLK_SPACE:
                     self.keys.add('space')
+                    space_tapped = True
             elif event.type == SDL_KEYUP:
                 if event.key == SDLK_w:
                     self.keys.discard('w')
@@ -161,11 +170,26 @@ class NetworkClient:
 
         key_flags = self.keys_to_flags(self.keys)
         now = time.time()
+        # [12/7] 같은 프레임 안에 Space 를 눌렀다 뗐으면 Space 가 포함된 입력을 먼저 한 번 보낸다.
+        #        (서버는 한 틱 안에 들어온 Space 를 기억하므로 바로 뒤에 0 이 와도 채굴이 시작된다)
+        if space_tapped and not key_flags & protocol.KEY_SPACE:
+            self.send_input(key_flags | protocol.KEY_SPACE)
+            self.last_sent_flags = None
         # 키 상태가 바뀌었을 때 또는 0.5초마다 재전송 (계획서 4.2절 규칙)
         if key_flags != self.last_sent_flags or (now - self.last_input_time) >= 0.5:
             self.send_input(key_flags)
             self.last_sent_flags = key_flags
             self.last_input_time = now
+
+    def release_move_keys(self):
+        # [12/7] 상점 진입 시 눌려 있던 이동 키(W/A/S/D)를 뗀 것으로 처리하고 바로 서버에 보낸다.
+        #        (기존에는 가짜 SDL_KEYUP 이벤트를 만들어 play_state() 에 넘겼는데, sdl2.SDL_Event 의 .key 는
+        #         숫자가 아니라 구조체라서 event.key == SDLK_w 비교가 항상 거짓이었고 키가 풀리지 않았다)
+        self.keys -= {'w', 'a', 's', 'd'}
+        key_flags = self.keys_to_flags(self.keys)
+        self.send_input(key_flags)
+        self.last_sent_flags = key_flags
+        self.last_input_time = time.time()
 
     def exit_shop(self):
         self.keys.discard('p')
@@ -179,13 +203,14 @@ class NetworkClient:
         self._shutdown_socket()
 
     def _shutdown_socket(self):
-        if self.sock is not None:
+        # [12/7] 메인 스레드(close)와 수신 스레드(finally)가 동시에 불러도 안전하도록 먼저 꺼내고 None 으로 바꾼다
+        sock, self.sock = self.sock, None
+        if sock is not None:
             try:
-                self.sock.shutdown(socket.SHUT_RDWR)
+                sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
             try:
-                self.sock.close()
+                sock.close()
             except OSError:
-                pass
-            self.sock = None
+                pass

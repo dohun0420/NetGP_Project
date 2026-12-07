@@ -47,6 +47,7 @@ class Player:
                 dx += 1
 
             if dx == 0 and dy == 0:     # 이동하지 않는 경우 즉 이상한 입력은 무시한다.
+                self.state = 0          # [12/7] W+S 처럼 서로 상쇄되면 제자리이므로 대기 상태로 둔다
                 return
             # 이동 속도 적용 (초당 픽셀 이동량) dt는 실제 서버가 틱에 걸린 시간
             speed_per_tick = constants.PLAYER_SPEED * dt

@@ -11,5 +11,5 @@ class Ending:
 
     def draw(self, result):
         self.image.draw(self.x, self.y, 1000, 600)
-        self.font.draw(740, 260, f'{result},000,000', (255, 255, 255))
+        self.font.draw(740, 260, f'{result * 1000000:,}', (255, 255, 255))   # [12/7] 0개일 때 '0,000,000' 이 아니라 '0'
         self.font.draw(430, 40, '[Press ESC]', (0, 0, 0))

@@ -1,7 +1,7 @@
 # 통신에 필요한 패킷정의
 import struct
 
-# 1	CtoS_INPUT	키 상태가 바뀔 때 (+ 0.5초마다)	지금 눌린 키(W/A/S/D/Space)를 서버에 알린다
+# 1	CtoS_INPUT	키 상태가 바뀔 때 (+ 0.5초마다)	지금 눌린 키(W/A/S/D/Space)를 서버에 알린다 (KEY_P 는 정의만 있고 클라이언트는 보내지 않는다)
 # 2	CtoS_SHOP_BUY	상점에서 구매할 때	사고 싶은 아이템을 서버에 요청한다
 # 101	StoC_JOIN_OK	접속 직후	접속 성공. 내 번호(= 내 색상)를 알려준다
 # 102	StoC_LOBBY_STATE	대기 인원이 바뀔 때	로비에서 기다리는 인원 수 (n / 3)
@@ -10,7 +10,7 @@ import struct
 # 105	StoC_GOLD_MINED	채굴이 끝났을 때 어느 금괴를 누가 캤는지, 팀 금괴 수
 # 106	StoC_GOLD_RESPAWN	금괴를 전부 캤을 때 새로 생긴 금괴 위치
 # 107	StoC_SHOP_RESULT	구매 요청을 처리한 뒤 구매 성공 또는 실패 여부를 알려준다. (성공 시 아이템 등급과 남은 금액)
-# 108	StoC_GAME_END	제한 시간이 끝났을 때	최종 금괴 수와 플레이어별 채굴 수 (이후 서버가 연결 종료)
+# 108	StoC_GAME_END	제한 시간이 끝났을 때	최종 금괴 수 (이후 서버가 연결 종료)
 # 109	StoC_ERROR	접속 거부 또는 게임 중 한 명이 나갔을 때	이유 번호를 알려준다. 클라이언트는 에러 메시지를 표시하고 접속을 종료
 
 packet_types = {
@@ -198,7 +198,7 @@ def unpack_shop_result(payload):
     return result, item_id, item_level, team_gold
 
 
-# ---- 108  StoC_GAME_END : 종료 (final_gold u16]) -------------
+# ---- 108  StoC_GAME_END : 종료 (final_gold u16) -------------
 
 def pack_game_end(final_gold):
     payload = struct.pack(BYTE_ORDER + 'H', final_gold)
@@ -208,7 +208,7 @@ def pack_game_end(final_gold):
 
 def unpack_game_end(payload):
     _check_len("StoC_GAME_END", payload, 2)
-    final_gold = struct.unpack(BYTE_ORDER + 'H', payload)
+    (final_gold,) = struct.unpack(BYTE_ORDER + 'H', payload)    # [12/7] 다른 unpack 과 같이 튜플이 아닌 값으로 반환
     return final_gold
 
 

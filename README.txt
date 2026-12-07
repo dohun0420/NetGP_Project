@@ -11,7 +11,7 @@
 
 [조작]
   W A S D : 이동      Space : 채굴 / 상점에서 구매
-  P : 상점 열기·닫기   ESC : 종료 화면에서 나가기
+  P : 상점 열기·닫기   ESC : 로비 · 종료 · 에러 화면에서 나가기
 
 [소스코드로 실행]  (Python 3, pico2d 필요)
   서버 : 프로젝트 폴더에서  python server\server_main.py

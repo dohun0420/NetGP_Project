@@ -2,8 +2,12 @@ from pico2d import load_image
 
 
 class Sad:
+    image = None                    # [12/7] 채굴 실패마다 다시 읽지 않도록 한 번만 로드해 공유한다
+
     def __init__(self, x, y):
-        self.image = load_image('Sad.png')
+        if Sad.image is None:
+            Sad.image = load_image('Sad.png')
+        self.image = Sad.image
         self.x, self.y = x, y
         self.frame = 0
 
