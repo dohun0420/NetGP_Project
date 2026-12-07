@@ -23,6 +23,9 @@ class GameServer:
         self.game_started = False           # GAME_START 중복 전송 방지
         self.world = None                   # [11/17] 게임 시작 때 만들어진다 (start_game)
         self.input_datas = {}               # [11/19] 플레이어별 입력 상태를 저장한다. player_id -> key_flags
+        # [12/7] 이번 틱에 Space 를 누른 적이 있는 플레이어. input_datas 는 마지막 값만 남기 때문에
+        #        한 틱(0.05초) 안에 Space 를 눌렀다 떼면 채굴 입력이 사라지던 문제를 막는다.
+        self.space_pressed = set()
         self.running = False
         # 패킷 종류 -> 처리 함수. 새 패킷을 처리하는 함수를 만들면 여기에 한 줄 추가한다. 서버가 처리하니 CtoS_ 패킷만 들어간다.
         self.packet_handlers = {
@@ -89,7 +92,10 @@ class GameServer:
             session.send(protocol.pack_error(1))    # 사유 1 : 방이 가득 참
             session.close()
             return
-        session.player_id = player_count            # 0~2
+        # [12/7] 비어 있는 가장 작은 번호를 배정한다. (len(sessions) 를 쓰면 로비에서 0번이 나간 뒤 들어온 사람이
+        #        이미 있는 1번과 같은 번호를 받아, 게임 시작 직후 STATE 패킷 길이 오류로 게임 루프가 멈췄다)
+        used_ids = {s.player_id for s in self.sessions}
+        session.player_id = min({0, 1, 2} - used_ids)   # 0~2
         packet = protocol.pack_join_ok(session.player_id)
         session.send(packet)
         self.sessions.append(session)
@@ -100,6 +106,7 @@ class GameServer:
         if self.game_started or len(self.sessions) != 3:
             return
         self.input_datas.clear()
+        self.space_pressed.clear()
         costs = tuple(ITEM_TABLE[item_id]['cost'] for item_id in range(1, 5))
         players = [(s.player_id, 400 + s.player_id * 100, 300) for s in self.sessions]
         golds = generate_gold_spots()
@@ -116,8 +123,12 @@ class GameServer:
             session.send(packet)
 
     def handle_leave(self, session):
-        if session in self.sessions:
-            self.sessions.remove(session)
+        # [12/7] 접속 거부(ERROR 1/2)된 세션은 sessions 에 들어간 적이 없다. 이 세션의 연결 종료를
+        #        "게임 중 이탈"로 처리하면 진행 중인 게임이 강제 종료되므로 여기서 끝낸다.
+        if session not in self.sessions:
+            session.close()
+            return
+        self.sessions.remove(session)
         session.close()                     # 이미 닫혀 있어도 안전하다
 
         # [12/1] 게임 진행 중 1명이라도 이탈하면 남은 전원에게 ERROR(사유 3) 전송 후 연결 종료
@@ -133,6 +144,8 @@ class GameServer:
             self.lobby_state()
 
     def handle_packet(self, session, ptype, payload):
+        if session not in self.sessions:    # [12/7] 접속 거부된 세션이 닫히기 전에 보낸 패킷은 무시한다
+            return
         handler = self.packet_handlers.get(ptype)
         if handler is None:
             session.close()                 # 알 수 없는 종류 -> 접속 종료 (수신 스레드가 EV_LEAVE 를 넣는다)
@@ -145,6 +158,8 @@ class GameServer:
     def handle_input(self, session, payload):
         key_flags = protocol.unpack_input(payload)
         self.input_datas[session.player_id] = key_flags
+        if key_flags & protocol.KEY_SPACE:
+            self.space_pressed.add(session.player_id)
 
     def handle_shop_buy(self, session, payload):
         # [11/27] world.try_buy() 가 상태 변경과 result 판정을 수행하고,
@@ -175,6 +190,12 @@ class GameServer:
         if input_datas is None:
             input_datas = self.input_datas
         if self.world is not None:          # 게임 시작 후에만 월드를 진행시킨다 (타이머 감소 · 이동)
+            # [12/7] 이번 틱에 Space 를 누른 적이 있으면, 이미 뗐더라도 이번 틱 입력에 Space 를 포함한다.
+            if self.space_pressed:
+                input_datas = dict(input_datas)
+                for player_id in self.space_pressed:
+                    input_datas[player_id] = input_datas.get(player_id, 0) | protocol.KEY_SPACE
+                self.space_pressed.clear()
             self.world.update(dt, input_datas)
 
     def sync(self):
@@ -214,4 +235,4 @@ class GameServer:
         for session in list(self.sessions):
             session.send(packet)
             session.close()
-        self.sessions.clear()
+        self.sessions.clear()

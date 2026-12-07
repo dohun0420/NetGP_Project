@@ -79,31 +79,32 @@ class ClientWorld:
     def interpolate(self, dt):
         speed = PLAYER_SPEED  # 초당 픽셀 이동량
         for player in self.players.values():
-            if player['state'] == 1:  # 이동 중인 플레이어만 보간
-                if abs(player['dx']) < 0.01 and abs(player['dy']) < 0.01:
-                    player['dx'] = 0.0
-                    player['dy'] = 0.0
-                    continue
-                dx = speed * dt
-                if abs(player['dx']) < dx:
-                    dx = abs(player['dx'])
+            # [12/7] 상태와 관계없이 남은 거리가 있으면 끝까지 따라간다. (기존에는 이동 중(state 1)일 때만 보간해서
+            #        마지막 이동 STATE 와 정지 STATE 가 한꺼번에 도착하면 캐릭터가 실제 위치보다 최대 6px 뒤에 멈췄다)
+            if abs(player['dx']) < 0.01 and abs(player['dy']) < 0.01:
+                player['dx'] = 0.0
+                player['dy'] = 0.0
+                continue
+            dx = speed * dt
+            if abs(player['dx']) < dx:
+                dx = abs(player['dx'])
 
-                if player['dx'] > 0:
-                    player['x'] += dx
-                    player['dx'] -= dx
-                else:
-                    player['x'] -= dx
-                    player['dx'] += dx
+            if player['dx'] > 0:
+                player['x'] += dx
+                player['dx'] -= dx
+            else:
+                player['x'] -= dx
+                player['dx'] += dx
 
-                dy = speed * dt
-                if abs(player['dy']) < dy:
-                    dy = abs(player['dy'])
-                if player['dy'] > 0:
-                    player['y'] += dy
-                    player['dy'] -= dy
-                else:
-                    player['y'] -= dy
-                    player['dy'] += dy
+            dy = speed * dt
+            if abs(player['dy']) < dy:
+                dy = abs(player['dy'])
+            if player['dy'] > 0:
+                player['y'] += dy
+                player['dy'] -= dy
+            else:
+                player['y'] -= dy
+                player['dy'] += dy
 
     def apply_world_message(self, name, payload):
         if name == 'StoC_LOBBY_STATE':
@@ -149,17 +150,18 @@ class ClientWorld:
             self.team_gold = team_gold
             self.item_level = item_level
         elif name == 'StoC_GAME_END':
-            data = protocol.unpack_game_end(payload) if isinstance(payload, (bytes, bytearray)) else payload
-            team_gold = int.from_bytes(data) if isinstance(payload, (bytes, bytearray)) else payload
-            self.result = team_gold[0] if isinstance(team_gold, tuple) else team_gold
+            final_gold = protocol.unpack_game_end(payload) if isinstance(payload, (bytes, bytearray)) else payload
+            self.result = final_gold[0] if isinstance(final_gold, tuple) else final_gold
             self.running = False
         elif name == 'StoC_ERROR':
             reason = protocol.unpack_error(payload) if isinstance(payload, (bytes, bytearray)) else payload
             self.error_message = ERROR_MESSAGES.get(reason, f"오류가 발생했습니다. (코드: {reason})")
             self.running = False
         elif name == 'DISCONNECTED':
+            # [12/7] 다른 플레이어가 나간 경우는 서버가 ERROR(3) 을 먼저 보내므로 위에서 처리된다.
+            #        여기에 오는 것은 서버가 꺼졌거나 네트워크가 끊긴 경우이므로 network_client 가 넘긴 문구를 쓴다.
             if self.result is None and self.error_message is None:
-                self.error_message = "다른 플레이어의 접속이 끊겨 게임이 강제 종료되었습니다."
+                self.error_message = payload or "서버와의 연결이 끊어졌습니다."
             self.running = False
 
     def update(self, dt):
@@ -199,15 +201,10 @@ class ClientWorld:
 
     def _stop_player_movement(self, client):
         # 상점 진입 시 기존에 눌려 있던 이동 키(WASD)를 모두 뗀 것으로 처리해 서버에 정지 전송
+        # [12/7] 가짜 SDL_KEYUP 이벤트 대신 NetworkClient 의 눌림 목록에서 직접 지운다 (release_move_keys 참고)
         if client is None:
             return
-        release_events = []
-        for key in (sdl2.SDLK_w, sdl2.SDLK_a, sdl2.SDLK_s, sdl2.SDLK_d):
-            ev = sdl2.SDL_Event()
-            ev.type = sdl2.SDL_KEYUP
-            ev.key.keysym.sym = key
-            release_events.append(ev)
-        client.play_state(release_events)
+        client.release_move_keys()
 
     def handle_event(self, events, client):     # 상점 모드 전환 및 구매 요청 처리
         if self.store_mode:
@@ -237,4 +234,4 @@ class ClientWorld:
                         self._stop_player_movement(client)
                         return
             if client is not None:
-                client.play_state(events)
+                client.play_state(events)

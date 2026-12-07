@@ -12,8 +12,8 @@ from server.session import ClientSession
 #'0.0.0.0' = INADDR_ANY
 def main(host='0.0.0.0', port=PORT, game_server=None):
     if game_server is None:
-        stop_event = threading.Event()
-        game_server = GameServer(queue.Queue(), stop_event=stop_event)
+        game_server = GameServer(queue.Queue(), stop_event=threading.Event())
+    stop_event = game_server.stop_event         # [12/7] game_server 를 넘겨받은 경우에도 종료 신호를 같이 쓴다
     event_queue = game_server.event_queue       # 수신 스레드들이 이벤트를 넣는 큐 (게임 루프가 꺼내 처리)
     sessions = []
 
@@ -44,4 +44,4 @@ def main(host='0.0.0.0', port=PORT, game_server=None):
 
 
 if __name__ == '__main__':
-    main()
+    main()
